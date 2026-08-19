@@ -1,0 +1,73 @@
+name: Deploy JSON Resume
+description: Deploy JSON Resume to GitHub Gists
+branding:
+  color: blue
+  icon: upload-cloud
+
+on:
+  workflow_call:
+    inputs:
+      resume-path:
+        description: JSON Resume path
+        default: resume.json
+        required: false
+        type: string
+
+      gist-id:
+        description: GitHub Gists gist id
+        required: true
+        type: string
+
+    secrets:
+      gist-token:
+        description: A personal access token with GitHub Gists permission
+        required: true
+
+jobs:
+  deploy-json-resume:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            ${{ inputs.resume-path }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install JSON Resume CLI
+        run: npm install -g resume-cli
+
+      - name: Validate JSON Resume schema
+        run: resume validate --resume "${{ inputs.resume-path }}"
+
+      - name: Deploy to GitHub Gists
+        env:
+          RESUME_PATH: ${{ inputs.resume-path }}
+          GIST_ID: ${{ inputs.gist-id }}
+          GIST_TOKEN: ${{ secrets.gist-token }}
+        run: |
+          set -euo pipefail
+
+          : "${RESUME_PATH:?RESUME_PATH is not set}"
+          : "${GIST_ID:?GIST_ID is not set}"
+          : "${GIST_TOKEN:?GIST_TOKEN is not set}"
+
+          payload="$(
+            jq -n --rawfile content "$RESUME_PATH" \
+              '{files: {"resume.json": {content: $content}}}'
+          )"
+
+          curl \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --request PATCH \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer $GIST_TOKEN" \
+            --header 'X-GitHub-Api-Version: 2026-03-10' \
+            --header 'Content-Type: application/json' \
+            --data "$payload" \
+            "https://api.github.com/gists/$GIST_ID"
